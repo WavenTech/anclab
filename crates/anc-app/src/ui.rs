@@ -4,6 +4,47 @@ use anc_visualizer::{point3_to_vec3, DraggableKind, SceneState, SoundFieldState}
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 
+/// Load a system CJK font so Chinese UI labels render cleanly instead of tofu boxes.
+pub fn configure_egui_fonts(mut contexts: EguiContexts) {
+    let ctx = contexts.ctx_mut();
+    let candidate_paths = [
+        // macOS
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/STHeiti Medium.ttc",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/PingFang.ttc",
+        // Linux
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        // Windows
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "C:\\Windows\\Fonts\\simhei.ttf",
+    ];
+
+    for path in candidate_paths {
+        if let Ok(bytes) = std::fs::read(path) {
+            let mut fonts = egui::FontDefinitions::default();
+            fonts.font_data.insert(
+                "system_cjk".to_owned(),
+                egui::FontData::from_owned(bytes).into(),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .push("system_cjk".to_owned());
+            fonts
+                .families
+                .entry(egui::FontFamily::Monospace)
+                .or_default()
+                .push("system_cjk".to_owned());
+            ctx.set_fonts(fonts);
+            return;
+        }
+    }
+}
+
 pub fn ui_system(
     mut contexts: EguiContexts,
     mut sim: ResMut<SimulationState>,

@@ -5,7 +5,7 @@ use anc_visualizer::AncVisualizerPlugin;
 use bevy::prelude::*;
 use bevy_egui::EguiPlugin;
 use simulation::{simulation_tick_system, SimulationState};
-use ui::ui_system;
+use ui::{configure_egui_fonts, ui_system};
 
 fn main() {
     App::new()
@@ -20,6 +20,7 @@ fn main() {
         .add_plugins(EguiPlugin)
         .add_plugins(AncVisualizerPlugin)
         .init_resource::<SimulationState>()
+        .add_systems(Startup, configure_egui_fonts)
         .add_systems(Update, (simulation_tick_system, ui_system))
         .run();
 }
