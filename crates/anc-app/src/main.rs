@@ -1,0 +1,25 @@
+mod simulation;
+mod ui;
+
+use anc_visualizer::AncVisualizerPlugin;
+use bevy::prelude::*;
+use bevy_egui::EguiPlugin;
+use simulation::{simulation_tick_system, SimulationState};
+use ui::ui_system;
+
+fn main() {
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "anclab — Rust 3D ANC Simulation Lab".to_string(),
+                resolution: (1360.0_f32, 840.0_f32).into(),
+                ..default()
+            }),
+            ..default()
+        }))
+        .add_plugins(EguiPlugin)
+        .add_plugins(AncVisualizerPlugin)
+        .init_resource::<SimulationState>()
+        .add_systems(Update, (simulation_tick_system, ui_system))
+        .run();
+}

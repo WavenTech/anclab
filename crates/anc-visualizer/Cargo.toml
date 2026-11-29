@@ -1,0 +1,9 @@
+[package]
+name = "anc-visualizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anc-core = { path = "../anc-core" }
+bevy.workspace = true
