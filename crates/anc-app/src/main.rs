@@ -9,9 +9,10 @@ use ui::{configure_egui_fonts, ui_system};
 
 fn main() {
     App::new()
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.075, 0.105)))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "anclab — Rust 3D ANC Simulation Lab".to_string(),
+                title: "anclab — 3D ANC Lab".to_string(),
                 resolution: (1360.0_f32, 840.0_f32).into(),
                 ..default()
             }),
