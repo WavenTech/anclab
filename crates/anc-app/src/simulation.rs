@@ -131,13 +131,32 @@ impl SimulationState {
     }
 
     pub fn update_sound_field(&self, sf: &mut SoundFieldState) {
+        sf.noise_type = self.signal_config.noise_type;
+        sf.sine_frequency_hz = self.signal_config.frequency_hz;
+        sf.sample_rate = self.fxlms_config.sample_rate;
+
         if self.src_history.len() >= 128 {
             let src_vec = tail_slice(&self.src_history, 512);
             let y_vec = tail_slice(&self.y_history, 512);
-            sf.source_phasor =
-                extract_complex_phasor(&src_vec, sf.frequency_hz, self.fxlms_config.sample_rate);
-            sf.speaker_phasor =
-                extract_complex_phasor(&y_vec, sf.frequency_hz, self.fxlms_config.sample_rate);
+            sf.source_rms = rms(&src_vec);
+            sf.source_phasor = extract_complex_phasor(
+                &src_vec,
+                self.signal_config.frequency_hz,
+                self.fxlms_config.sample_rate,
+            );
+            sf.speaker_phasor = extract_complex_phasor(
+                &y_vec,
+                self.signal_config.frequency_hz,
+                self.fxlms_config.sample_rate,
+            );
+            sf.source_buffer = src_vec;
+            sf.speaker_buffer = y_vec;
+        } else {
+            sf.source_rms = 0.0;
+            sf.source_phasor = (0.0, 0.0);
+            sf.speaker_phasor = (0.0, 0.0);
+            sf.source_buffer.clear();
+            sf.speaker_buffer.clear();
         }
     }
 }

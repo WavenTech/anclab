@@ -170,6 +170,28 @@ impl AcousticPath {
         (REF_DISTANCE_M / effective_r).min(1.0)
     }
 
+    /// Evaluate a signal `history` at time index `n` after propagating over `distance_m`
+    /// at `sample_rate`, using the exact same fractional-delay linear interpolation and
+    /// distance attenuation as `AcousticPath::from_distance`.
+    pub fn sample_propagated(history: &[f64], n: usize, distance_m: f64, sample_rate: f64) -> f64 {
+        let delay_samples = (distance_m / SPEED_OF_SOUND) * sample_rate;
+        let d_int = delay_samples.floor() as usize;
+        let frac = delay_samples - (d_int as f64);
+        let atten = Self::compute_attenuation(distance_m);
+
+        let s0 = if n >= d_int { history[n - d_int] } else { 0.0 };
+        if frac > 1e-9 {
+            let s1 = if n > d_int {
+                history[n - d_int - 1]
+            } else {
+                0.0
+            };
+            atten * (s0 * (1.0 - frac) + s1 * frac)
+        } else {
+            atten * s0
+        }
+    }
+
     /// Construct a discrete FIR impulse response with linear interpolation for sub-sample delay.
     fn build_fractional_delay_weights(delay_samples: f64, gain: f64) -> Vec<f64> {
         let d_int = delay_samples.floor() as usize;

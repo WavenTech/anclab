@@ -13,6 +13,15 @@ pub enum DraggableKind {
 }
 
 impl DraggableKind {
+    pub fn index(self) -> usize {
+        match self {
+            DraggableKind::NoiseSource => 0,
+            DraggableKind::ReferenceMic => 1,
+            DraggableKind::Speaker => 2,
+            DraggableKind::ErrorMic => 3,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             DraggableKind::NoiseSource => "Noise Source",
@@ -41,6 +50,7 @@ pub struct DraggableObject {
 #[derive(Resource, Debug, Clone)]
 pub struct SceneState {
     pub geometry: SceneGeometry,
+    pub visible: [bool; 4],
     pub selected: Option<DraggableKind>,
     pub is_dragging: bool,
     pub drag_plane_y: f32,
@@ -51,11 +61,21 @@ impl SceneState {
     pub fn new(geometry: SceneGeometry) -> Self {
         Self {
             geometry,
+            visible: [true; 4],
             selected: Some(DraggableKind::NoiseSource),
             is_dragging: false,
             drag_plane_y: 0.0,
             pointer_over_ui: false,
         }
+    }
+
+    pub fn is_visible(&self, kind: DraggableKind) -> bool {
+        self.visible[kind.index()]
+    }
+
+    pub fn toggle_visible(&mut self, kind: DraggableKind) {
+        let idx = kind.index();
+        self.visible[idx] = !self.visible[idx];
     }
 
     pub fn get_pos(&self, kind: DraggableKind) -> Vec3 {
@@ -296,13 +316,18 @@ fn ray_sphere_intersect(origin: Vec3, dir: Vec3, center: Vec3, radius: f32) -> O
     }
 }
 
-/// Keep Bevy entity transforms synchronized with `SceneState.geometry`.
+/// Keep Bevy entity transforms and visibility synchronized with `SceneState`.
 pub fn sync_scene_transforms(
     scene_state: Res<SceneState>,
-    mut query: Query<(&DraggableObject, &mut Transform)>,
+    mut query: Query<(&DraggableObject, &mut Transform, &mut Visibility)>,
 ) {
-    for (obj, mut transform) in &mut query {
+    for (obj, mut transform, mut vis) in &mut query {
         transform.translation = scene_state.get_pos(obj.kind);
+        *vis = if scene_state.is_visible(obj.kind) {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
     }
 }
 

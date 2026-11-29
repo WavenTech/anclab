@@ -17,11 +17,11 @@ const ACCENT_AMBER: egui::Color32 = egui::Color32::from_rgb(251, 191, 36);
 pub fn configure_egui_fonts(mut contexts: EguiContexts) {
     let ctx = contexts.ctx_mut();
 
-    // 1. Load system CJK font
+    // 1. Load system CJK font (prefer STHeiti / Arial Unicode for balanced vertical metrics in egui)
     let candidate_paths = [
-        "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "/System/Library/Fonts/STHeiti Medium.ttc",
         "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "/System/Library/Fonts/PingFang.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
@@ -40,12 +40,12 @@ pub fn configure_egui_fonts(mut contexts: EguiContexts) {
                 .families
                 .entry(egui::FontFamily::Proportional)
                 .or_default()
-                .push("system_cjk".to_owned());
+                .insert(0, "system_cjk".to_owned());
             fonts
                 .families
                 .entry(egui::FontFamily::Monospace)
                 .or_default()
-                .push("system_cjk".to_owned());
+                .insert(0, "system_cjk".to_owned());
             ctx.set_fonts(fonts);
             break;
         }
@@ -56,22 +56,36 @@ pub fn configure_egui_fonts(mut contexts: EguiContexts) {
     visuals.panel_fill = BG_PANEL;
     visuals.window_fill = BG_CARD;
     visuals.extreme_bg_color = egui::Color32::from_rgb(13, 16, 22);
+
     visuals.widgets.noninteractive.bg_fill = BG_CARD;
     visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, BORDER_SUBTLE);
-    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(34, 41, 56);
+
+    visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(33, 40, 56);
+    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(33, 40, 56);
+    visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(52, 62, 84));
     visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
-    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(46, 56, 76);
+
+    visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(46, 56, 78);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(46, 56, 78);
+    visuals.widgets.hovered.bg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(80, 100, 135));
     visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
-    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(35, 115, 160);
+
+    visuals.widgets.active.weak_bg_fill = egui::Color32::from_rgb(32, 95, 138);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(32, 95, 138);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0_f32, ACCENT_CYAN);
     visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
+
     visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(56, 189, 248, 55);
     visuals.selection.stroke = egui::Stroke::new(1.0_f32, ACCENT_CYAN);
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.style()).clone();
-    style.spacing.item_spacing = egui::vec2(8.0, 7.0);
-    style.spacing.button_padding = egui::vec2(10.0, 5.0);
-    style.spacing.slider_width = 125.0;
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    style.spacing.interact_size.y = 26.0;
+    style.spacing.slider_width = 122.0;
     ctx.set_style(style);
 }
 
@@ -94,7 +108,7 @@ pub fn ui_system(
 
     // Left panel: Compact controls
     egui::SidePanel::left("control_panel")
-        .default_width(272.0)
+        .default_width(305.0)
         .resizable(true)
         .frame(egui::Frame::new().fill(BG_PANEL).inner_margin(10.0))
         .show(ctx, |ui| {
@@ -117,29 +131,58 @@ pub fn ui_system(
                 });
                 ui.add_space(4.0);
 
-                // Transport Card
+                // 1. Transport & Global Sample Rate Card
                 card_frame().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let (btn_text, btn_color) = if sim.running {
-                            ("暂停", egui::Color32::from_rgb(180, 70, 70))
+                        let (btn_text, btn_fill, btn_stroke) = if sim.running {
+                            (
+                                "暂停",
+                                egui::Color32::from_rgb(155, 52, 58),
+                                egui::Color32::from_rgb(220, 95, 100),
+                            )
                         } else {
-                            ("开始", egui::Color32::from_rgb(32, 130, 95))
+                            (
+                                "开始",
+                                egui::Color32::from_rgb(26, 118, 86),
+                                egui::Color32::from_rgb(52, 195, 142),
+                            )
                         };
                         if ui
-                            .add(egui::Button::new(
-                                egui::RichText::new(btn_text).color(egui::Color32::WHITE),
+                            .add(
+                                egui::Button::new(
+                                    egui::RichText::new(btn_text)
+                                        .size(13.0)
+                                        .color(egui::Color32::WHITE),
+                                )
+                                .fill(btn_fill)
+                                .stroke(egui::Stroke::new(1.0_f32, btn_stroke))
+                                .corner_radius(6.0)
+                                .min_size(egui::vec2(60.0, 28.0)),
                             )
-                            .fill(btn_color))
                             .clicked()
                         {
                             sim.running = !sim.running;
                         }
-                        if ui.button("单步").clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new("单步").size(13.0))
+                                    .corner_radius(6.0)
+                                    .min_size(egui::vec2(50.0, 28.0)),
+                            )
+                            .clicked()
+                        {
                             sim.running = false;
                             sim.apply_configs(&scene_state.geometry);
                             sim.step_n(128);
                         }
-                        if ui.button("重置").clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(egui::RichText::new("重置").size(13.0))
+                                    .corner_radius(6.0)
+                                    .min_size(egui::vec2(50.0, 28.0)),
+                            )
+                            .clicked()
+                        {
                             sim.reset();
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -150,49 +193,19 @@ pub fn ui_system(
                             );
                         });
                     });
-
                     ui.add_space(4.0);
-
-                    // Compact causality status pill
-                    let c = sim.causality;
-                    if !c.is_causal {
-                        egui::Frame::new()
-                            .fill(egui::Color32::from_rgba_unmultiplied(248, 113, 113, 35))
-                            .stroke(egui::Stroke::new(1.0_f32, ACCENT_RED))
-                            .corner_radius(6.0)
-                            .inner_margin(6.0)
-                            .show(ui, |ui| {
-                                ui.colored_label(
-                                    ACCENT_RED,
-                                    "⚠ 当前空间布局可能不满足前馈 ANC 的因果性条件，降噪效果可能受限。",
-                                );
-                            });
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.colored_label(
-                                ACCENT_GREEN,
-                                format!("● 因果裕度 {:+.2} ms", c.margin_seconds * 1000.0),
-                            )
-                            .on_hover_text(format!(
-                                "噪声→参考麦: {:.3} ms\n噪声→误差麦: {:.3} ms\n扬声器→误差麦: {:.3} ms",
-                                c.t_noise_to_ref * 1000.0,
-                                c.t_noise_to_err * 1000.0,
-                                c.t_speaker_to_err * 1000.0
-                            ));
-                        });
-                    }
+                    ui.add(
+                        egui::Slider::new(&mut sim.fxlms_config.sample_rate, 4000.0..=48000.0)
+                            .step_by(1000.0)
+                            .text("采样率 Hz"),
+                    );
                 });
 
                 ui.add_space(6.0);
 
-                // Noise & ANC Card
+                // 2. Noise Source Card
                 card_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong("ANC & 声源");
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(&mut sim.fxlms_config.anc_enabled, "ANC 开关");
-                        });
-                    });
+                    ui.strong("噪音声源");
                     ui.separator();
 
                     ui.horizontal(|ui| {
@@ -208,14 +221,21 @@ pub fn ui_system(
                         );
                     });
 
-                    if sim.signal_config.noise_type == NoiseType::Sine {
-                        let mut freq = sim.signal_config.frequency_hz;
-                        if ui
-                            .add(egui::Slider::new(&mut freq, 80.0..=2000.0).text("频率 Hz"))
-                            .changed()
-                        {
-                            sim.signal_config.frequency_hz = freq;
-                            sf_state.frequency_hz = freq;
+                    match sim.signal_config.noise_type {
+                        NoiseType::Sine => {
+                            let mut freq = sim.signal_config.frequency_hz;
+                            if ui
+                                .add(egui::Slider::new(&mut freq, 80.0..=2000.0).text("频率 Hz"))
+                                .changed()
+                            {
+                                sim.signal_config.frequency_hz = freq;
+                            }
+                        }
+                        NoiseType::WhiteNoise => {
+                            ui.horizontal(|ui| {
+                                ui.label("种子");
+                                ui.add(egui::DragValue::new(&mut sim.signal_config.seed));
+                            });
                         }
                     }
 
@@ -223,6 +243,20 @@ pub fn ui_system(
                         egui::Slider::new(&mut sim.signal_config.amplitude, 0.05..=2.0)
                             .text("幅度"),
                     );
+                });
+
+                ui.add_space(6.0);
+
+                // 3. ANC Algorithm Card
+                card_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong("ANC 算法");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.checkbox(&mut sim.fxlms_config.anc_enabled, "ANC 开关");
+                        });
+                    });
+                    ui.separator();
+
                     ui.add(
                         egui::Slider::new(&mut sim.fxlms_config.mu, 0.001..=0.5)
                             .logarithmic(true)
@@ -237,7 +271,7 @@ pub fn ui_system(
                     }
 
                     egui::CollapsingHeader::new(
-                        egui::RichText::new("高级参数 / 次级路径误差").color(TEXT_MUTED),
+                        egui::RichText::new("次级路径误差").color(TEXT_MUTED),
                     )
                     .default_open(false)
                     .show(ui, |ui| {
@@ -255,101 +289,104 @@ pub fn ui_system(
                             )
                             .text("延迟误差"),
                         );
-                        ui.add(
-                            egui::Slider::new(&mut sim.fxlms_config.sample_rate, 4000.0..=48000.0)
-                                .step_by(1000.0)
-                                .text("采样率"),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label("种子");
-                            ui.add(egui::DragValue::new(&mut sim.signal_config.seed));
-                        });
                     });
                 });
 
                 ui.add_space(6.0);
 
-                // 3D Sound Field Card
-                card_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong("3D 声场切片");
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(&mut sf_state.enabled, "显示");
-                        });
-                    });
-                    if sf_state.enabled {
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut sf_state.show_anc_on, false, "ANC 关");
-                            ui.selectable_value(&mut sf_state.show_anc_on, true, "ANC 开");
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        egui::RichText::new("ⓘ 自由场近似")
-                                            .size(11.0)
-                                            .color(TEXT_MUTED),
-                                    )
-                                    .on_hover_text(
-                                        "单频自由场近似 p(r)=A·exp(-jkr)/r，非完整三维时域波动仿真，不代表真实耳机测量数据。",
-                                    );
-                                },
-                            );
-                        });
-                        ui.add(
-                            egui::Slider::new(&mut sf_state.frequency_hz, 80.0..=2000.0)
-                                .text("频率 Hz"),
-                        );
-                        ui.add(
-                            egui::Slider::new(&mut sf_state.slice_y, -0.25..=0.25)
-                                .text("高度 Y (m)"),
-                        );
-                    }
-                });
-
-                ui.add_space(6.0);
-
-                // Spatial Coordinates Card (collapsible to reduce clutter)
+                // 4. Controls Card (objects + 3D sound field slice, default open, one row per item)
                 card_frame().show(ui, |ui| {
                     let scene = &mut *scene_state;
-                    egui::CollapsingHeader::new(egui::RichText::new("空间坐标 (m)").strong())
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            if ui.small_button("恢复默认布局").clicked() {
+                    let id = ui.make_persistent_id("scene_controls_header");
+                    let mut state =
+                        egui::collapsing_header::CollapsingState::load_with_default_open(
+                            ui.ctx(),
+                            id,
+                            true,
+                        );
+                    ui.horizontal(|ui| {
+                        state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                        ui.strong("控件");
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(egui::RichText::new("重置").size(12.0))
+                                        .corner_radius(6.0)
+                                        .min_size(egui::vec2(46.0, 24.0)),
+                                )
+                                .clicked()
+                            {
                                 scene.geometry = SceneGeometry::default();
+                                scene.visible = [true; 4];
+                                sf_state.enabled = true;
+                                sf_state.slice_y = -0.04;
                             }
-                            point3_editor(
-                                ui,
-                                "噪声源",
-                                ACCENT_RED,
-                                &mut scene.geometry.noise_source,
-                                DraggableKind::NoiseSource,
-                                &mut scene.selected,
+                        });
+                    });
+                    state.show_body_unindented(ui, |ui| {
+                        ui.add_space(4.0);
+                        point3_row(
+                            ui,
+                            "噪声源",
+                            ACCENT_RED,
+                            &mut scene.visible[DraggableKind::NoiseSource.index()],
+                            &mut scene.geometry.noise_source,
+                            DraggableKind::NoiseSource,
+                            &mut scene.selected,
+                        );
+                        point3_row(
+                            ui,
+                            "参考麦",
+                            ACCENT_CYAN,
+                            &mut scene.visible[DraggableKind::ReferenceMic.index()],
+                            &mut scene.geometry.ref_mic,
+                            DraggableKind::ReferenceMic,
+                            &mut scene.selected,
+                        );
+                        point3_row(
+                            ui,
+                            "扬声器",
+                            ACCENT_AMBER,
+                            &mut scene.visible[DraggableKind::Speaker.index()],
+                            &mut scene.geometry.speaker,
+                            DraggableKind::Speaker,
+                            &mut scene.selected,
+                        );
+                        point3_row(
+                            ui,
+                            "误差麦",
+                            ACCENT_GREEN,
+                            &mut scene.visible[DraggableKind::ErrorMic.index()],
+                            &mut scene.geometry.error_mic,
+                            DraggableKind::ErrorMic,
+                            &mut scene.selected,
+                        );
+
+                        // 3D Sound Field Slice row (no divider, same visibility-icon pattern)
+                        ui.horizontal(|ui| {
+                            visibility_icon_button(ui, &mut sf_state.enabled, ACCENT_CYAN);
+                            ui.add_sized(
+                                [46.0, 20.0],
+                                egui::Label::new(
+                                    egui::RichText::new("声场切片").size(12.0).color(
+                                        if sf_state.enabled {
+                                            egui::Color32::from_gray(225)
+                                        } else {
+                                            TEXT_MUTED
+                                        },
+                                    ),
+                                ),
                             );
-                            point3_editor(
-                                ui,
-                                "参考麦",
-                                ACCENT_CYAN,
-                                &mut scene.geometry.ref_mic,
-                                DraggableKind::ReferenceMic,
-                                &mut scene.selected,
-                            );
-                            point3_editor(
-                                ui,
-                                "扬声器",
-                                ACCENT_AMBER,
-                                &mut scene.geometry.speaker,
-                                DraggableKind::Speaker,
-                                &mut scene.selected,
-                            );
-                            point3_editor(
-                                ui,
-                                "误差麦",
-                                ACCENT_GREEN,
-                                &mut scene.geometry.error_mic,
-                                DraggableKind::ErrorMic,
-                                &mut scene.selected,
+                            ui.add_enabled(
+                                sf_state.enabled,
+                                egui::DragValue::new(&mut sf_state.slice_y)
+                                    .prefix("y ")
+                                    .suffix(" m")
+                                    .speed(0.005)
+                                    .range(-0.25..=0.25),
                             );
                         });
+                    });
                 });
             });
         });
@@ -397,6 +434,33 @@ pub fn ui_system(
                             .color(ACCENT_GREEN),
                     );
                 });
+
+                ui.add_space(6.0);
+                let c = sim.causality;
+                if !c.is_causal {
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_rgba_unmultiplied(248, 113, 113, 35))
+                        .stroke(egui::Stroke::new(1.0_f32, ACCENT_RED))
+                        .corner_radius(6.0)
+                        .inner_margin(6.0)
+                        .show(ui, |ui| {
+                            ui.colored_label(
+                                ACCENT_RED,
+                                "⚠ 当前空间布局可能不满足前馈 ANC 的因果性条件，降噪效果可能受限。",
+                            );
+                        });
+                } else {
+                    ui.colored_label(
+                        ACCENT_GREEN,
+                        format!("● 因果裕度 {:+.2} ms", c.margin_seconds * 1000.0),
+                    )
+                    .on_hover_text(format!(
+                        "噪声→参考麦: {:.3} ms\n噪声→误差麦: {:.3} ms\n扬声器→误差麦: {:.3} ms",
+                        c.t_noise_to_ref * 1000.0,
+                        c.t_noise_to_err * 1000.0,
+                        c.t_speaker_to_err * 1000.0
+                    ));
+                }
             });
 
             ui.add_space(8.0);
@@ -435,22 +499,62 @@ pub fn ui_system(
     scene_state.pointer_over_ui = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
 }
 
-fn point3_editor(
+fn visibility_icon_button(ui: &mut egui::Ui, visible: &mut bool, active_color: egui::Color32) {
+    let (icon, color) = if *visible {
+        ("◉", active_color)
+    } else {
+        ("○", TEXT_MUTED)
+    };
+    let resp = ui
+        .add(
+            egui::Button::new(egui::RichText::new(icon).size(13.0).color(color))
+                .frame(false)
+                .min_size(egui::vec2(18.0, 20.0)),
+        )
+        .on_hover_text(if *visible {
+            "点击隐藏"
+        } else {
+            "点击显示"
+        });
+    if resp.clicked() {
+        *visible = !*visible;
+    }
+}
+
+fn point3_row(
     ui: &mut egui::Ui,
     label: &str,
     dot_color: egui::Color32,
+    visible: &mut bool,
     p: &mut Point3,
     kind: DraggableKind,
     selected: &mut Option<DraggableKind>,
 ) {
     let is_sel = *selected == Some(kind);
     ui.horizontal(|ui| {
-        ui.colored_label(dot_color, "●");
-        if ui.selectable_label(is_sel, label).clicked() {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        visibility_icon_button(ui, visible, dot_color);
+        let text_color = if *visible {
+            if is_sel {
+                egui::Color32::WHITE
+            } else {
+                egui::Color32::from_gray(225)
+            }
+        } else {
+            TEXT_MUTED
+        };
+        if ui
+            .add_sized(
+                [46.0, 20.0],
+                egui::SelectableLabel::new(
+                    is_sel,
+                    egui::RichText::new(label).size(12.0).color(text_color),
+                ),
+            )
+            .clicked()
+        {
             *selected = Some(kind);
         }
-    });
-    ui.horizontal(|ui| {
         ui.add(
             egui::DragValue::new(&mut p.x)
                 .prefix("x ")
@@ -660,6 +764,11 @@ fn draw_3d_labels(
     ];
 
     for (kind, short_name, world_pos, color) in items {
+        if let Some(k) = kind {
+            if !scene_state.is_visible(k) {
+                continue;
+            }
+        }
         if let Ok(screen_pos) = camera.world_to_viewport(cam_transform, world_pos) {
             let is_sel = scene_state.selected == kind;
             let text = if is_sel {
