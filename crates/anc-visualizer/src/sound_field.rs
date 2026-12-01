@@ -1,4 +1,5 @@
 use crate::scene::SceneState;
+use anc_core::propagation::GeometricDelay;
 use anc_core::{AcousticPath, NoiseType, SPEED_OF_SOUND};
 use bevy::prelude::*;
 use bevy::render::render_asset::RenderAssetUsages;
@@ -13,13 +14,8 @@ const BROADBAND_WINDOW: usize = 96;
 
 /// State controlling the 2D sound field slice plane.
 ///
-/// Shares the exact same simplified free-field propagation model (`AcousticPath::compute_attenuation`,
-/// `AcousticPath::sample_propagated`, `SPEED_OF_SOUND`) as the FxLMS simulation:
-/// - For `NoiseType::Sine`: uses the actual noise frequency and complex phasors extracted from
-///   the real noise source and real FxLMS speaker output.
-/// - For `NoiseType::WhiteNoise`: propagates the real time-domain noise and speaker output buffers
-///   to each spatial grid point and computes windowed RMS sound pressure.
-/// - Both ANC ON and ANC OFF views share the same noise input, measurement window, and colormap scale.
+/// Propagates the source and speaker signals through the free-field model.
+/// The raw noise source sets a shared scale for both ANC views.
 #[derive(Resource, Debug, Clone)]
 pub struct SoundFieldState {
     pub enabled: bool,
@@ -148,7 +144,8 @@ pub fn update_sound_field_texture(
     let has_signal = sf_state.source_rms > 1e-6;
     let ref_rms = (sf_state.source_rms * 0.35).max(1e-4);
 
-    let k = TAU * sf_state.sine_frequency_hz.clamp(20.0, 8000.0) / SPEED_OF_SOUND;
+    let max_sf_freq = (sf_state.sample_rate * 0.49).max(20.0);
+    let k = TAU * sf_state.sine_frequency_hz.clamp(20.0, max_sf_freq) / SPEED_OF_SOUND;
     let (src_re, src_im) = sf_state.source_phasor;
     let (spk_re, spk_im) = if sf_state.show_anc_on {
         sf_state.speaker_phasor
@@ -201,21 +198,13 @@ pub fn update_sound_field_texture(
                         if win_len == 0 {
                             0.0
                         } else {
+                            let src_path = GeometricDelay::new(r_src, sf_state.sample_rate);
+                            let spk_path = GeometricDelay::new(r_spk, sf_state.sample_rate);
                             let mut sum_sq = 0.0;
                             for n in win_start..buf_len {
-                                let mut p = AcousticPath::sample_propagated(
-                                    &sf_state.source_buffer,
-                                    n,
-                                    r_src,
-                                    sf_state.sample_rate,
-                                );
+                                let mut p = src_path.sample(&sf_state.source_buffer, n);
                                 if sf_state.show_anc_on {
-                                    p += AcousticPath::sample_propagated(
-                                        &sf_state.speaker_buffer,
-                                        n,
-                                        r_spk,
-                                        sf_state.sample_rate,
-                                    );
+                                    p += spk_path.sample(&sf_state.speaker_buffer, n);
                                 }
                                 sum_sq += p * p;
                             }
@@ -231,7 +220,7 @@ pub fn update_sound_field_texture(
 
             // Highlight Error Mic projection on the slice plane with a crisp green ring
             let d_err = ((x - err.x).powi(2) + (z - err.z).powi(2)).sqrt();
-            if d_err < 0.018 && d_err > 0.008 {
+            if d_err < 0.022 && d_err > 0.014 {
                 rgba = [40, 255, 110, 240];
             }
 

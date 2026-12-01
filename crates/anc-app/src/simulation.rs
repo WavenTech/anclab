@@ -84,6 +84,9 @@ impl SimulationState {
     }
 
     pub fn apply_configs(&mut self, geometry: &SceneGeometry) {
+        if self.controller.config().sample_rate != self.fxlms_config.sample_rate {
+            self.reset();
+        }
         self.signal_config.sample_rate = self.fxlms_config.sample_rate;
         self.generator.update_config(self.signal_config.clone());
         self.controller.update_config(self.fxlms_config.clone());

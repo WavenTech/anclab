@@ -136,6 +136,7 @@ fn test_fxlms_reduces_noise_in_causal_scene() {
             sample_rate: 16_000.0,
             anc_enabled: true,
             secondary_path_error: SecondaryPathError::default(),
+            ..FxLmsConfig::default()
         };
         let mut ctrl = FxLmsController::new(fxlms_cfg, geom.clone());
 
@@ -184,6 +185,7 @@ fn test_secondary_path_estimation_error_affects_performance() {
             sample_rate: 16_000.0,
             anc_enabled: true,
             secondary_path_error: sec_err,
+            ..FxLmsConfig::default()
         };
         let mut ctrl = FxLmsController::new(cfg, geom.clone());
 
@@ -226,6 +228,7 @@ fn test_abnormal_parameters_no_nan_or_divergence() {
                 gain_scale: f64::NAN,
                 delay_error_samples: f64::INFINITY,
             },
+            ..FxLmsConfig::default()
         },
         FxLmsConfig {
             filter_len: 64,
@@ -236,6 +239,7 @@ fn test_abnormal_parameters_no_nan_or_divergence() {
                 gain_scale: -10.0,
                 delay_error_samples: 50.0,
             },
+            ..FxLmsConfig::default()
         },
     ];
 
@@ -316,4 +320,56 @@ fn test_frequency_reduction_curve() {
         "expected ~20 dB at 500 Hz, got {:.2}",
         bin_500.reduction_db
     );
+}
+
+/// IIR-FxLMS (FuRLMS) reduces noise in a causal scene and remains stable.
+#[test]
+fn test_iir_fxlms_reduces_noise_in_causal_scene() {
+    let geom = SceneGeometry::default();
+    assert!(geom.check_causality().is_causal);
+
+    for noise_type in [NoiseType::Sine, NoiseType::WhiteNoise] {
+        let sig_cfg = SignalConfig {
+            noise_type,
+            frequency_hz: 400.0,
+            amplitude: 1.0,
+            sample_rate: 16_000.0,
+            seed: 456,
+        };
+        let mut gen = SignalGenerator::new(sig_cfg);
+        let cfg = FxLmsConfig {
+            algorithm: anc_core::AncAlgorithm::IirFxLms,
+            iir_ff_len: 32,
+            iir_fb_len: 16,
+            mu: 0.1,
+            mu_fb: 0.02,
+            sample_rate: 16_000.0,
+            anc_enabled: true,
+            ..FxLmsConfig::default()
+        };
+        let mut ctrl = FxLmsController::new(cfg, geom.clone());
+
+        let mut d_tail = Vec::new();
+        let mut e_tail = Vec::new();
+        for n in 0..8000 {
+            let out = ctrl.step(gen.next_sample());
+            assert!(out.e_error.is_finite());
+            assert!(out.y_speaker.is_finite());
+            if n >= 6000 {
+                d_tail.push(out.d_primary);
+                e_tail.push(out.e_error);
+            }
+        }
+
+        let red_db = reduction_db(rms(&d_tail), rms(&e_tail));
+        assert!(
+            red_db > 6.0,
+            "IIR-FxLMS expected > 6 dB reduction for {noise_type:?}, got {red_db:.2} dB"
+        );
+        let l1: f64 = ctrl.feedback_weights().iter().map(|v| v.abs()).sum();
+        assert!(
+            l1 <= 0.85 + 1e-9,
+            "IIR feedback L1 norm exceeded bound: {l1}"
+        );
+    }
 }

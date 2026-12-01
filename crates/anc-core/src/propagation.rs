@@ -89,7 +89,7 @@ impl SceneGeometry {
     }
 }
 
-/// Free-field simplified acoustic propagation path represented as a fractional-delay FIR filter.
+/// Geometric acoustic propagation path represented as a fractional-delay FIR filter.
 #[derive(Debug, Clone)]
 pub struct AcousticPath {
     distance_m: f64,
@@ -97,6 +97,35 @@ pub struct AcousticPath {
     delay_samples: f64,
     attenuation: f64,
     fir: FirFilter,
+}
+
+/// Precompute the same fractional-delay taps as the geometric acoustic path.
+pub struct GeometricDelay {
+    delay: usize,
+    first: f64,
+    second: f64,
+}
+impl GeometricDelay {
+    pub fn new(distance: f64, rate: f64) -> Self {
+        let samples = distance / SPEED_OF_SOUND * rate;
+        let gain = AcousticPath::compute_attenuation(distance);
+        Self {
+            delay: samples as usize,
+            first: gain * (1.0 - samples.fract()),
+            second: gain * samples.fract(),
+        }
+    }
+    pub fn sample(&self, history: &[f64], n: usize) -> f64 {
+        let Some(i) = n.checked_sub(self.delay) else {
+            return 0.0;
+        };
+        history[i] * self.first
+            + if i > 0 {
+                history[i - 1] * self.second
+            } else {
+                0.0
+            }
+    }
 }
 
 impl AcousticPath {
@@ -174,22 +203,7 @@ impl AcousticPath {
     /// at `sample_rate`, using the exact same fractional-delay linear interpolation and
     /// distance attenuation as `AcousticPath::from_distance`.
     pub fn sample_propagated(history: &[f64], n: usize, distance_m: f64, sample_rate: f64) -> f64 {
-        let delay_samples = (distance_m / SPEED_OF_SOUND) * sample_rate;
-        let d_int = delay_samples.floor() as usize;
-        let frac = delay_samples - (d_int as f64);
-        let atten = Self::compute_attenuation(distance_m);
-
-        let s0 = if n >= d_int { history[n - d_int] } else { 0.0 };
-        if frac > 1e-9 {
-            let s1 = if n > d_int {
-                history[n - d_int - 1]
-            } else {
-                0.0
-            };
-            atten * (s0 * (1.0 - frac) + s1 * frac)
-        } else {
-            atten * s0
-        }
+        GeometricDelay::new(distance_m, sample_rate).sample(history, n)
     }
 
     /// Construct a discrete FIR impulse response with linear interpolation for sub-sample delay.

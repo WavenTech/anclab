@@ -1,5 +1,5 @@
 use crate::simulation::SimulationState;
-use anc_core::{NoiseType, Point3, SceneGeometry};
+use anc_core::{AncAlgorithm, NoiseType, Point3, SceneGeometry};
 use anc_visualizer::{point3_to_vec3, DraggableKind, SceneState, SoundFieldState};
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
@@ -89,12 +89,36 @@ pub fn configure_egui_fonts(mut contexts: EguiContexts) {
     ctx.set_style(style);
 }
 
+const LABEL_WIDTH: f32 = 66.0;
+const COORD_INPUT_WIDTH: f32 = 58.0;
+
 fn card_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(BG_CARD)
         .stroke(egui::Stroke::new(1.0_f32, BORDER_SUBTLE))
         .corner_radius(8.0)
         .inner_margin(10.0)
+}
+
+/// Draw a small vector status dot (never depends on font Unicode glyphs).
+fn status_dot(ui: &mut egui::Ui, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 3.8, color);
+}
+
+/// Consistent form row: fixed-width left label (4-5 chars) + right-side control.
+fn labeled_row(ui: &mut egui::Ui, label: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            [LABEL_WIDTH, 22.0],
+            egui::Label::new(
+                egui::RichText::new(label)
+                    .size(12.5)
+                    .color(egui::Color32::from_gray(205)),
+            ),
+        );
+        add_contents(ui);
+    });
 }
 
 pub fn ui_system(
@@ -194,11 +218,12 @@ pub fn ui_system(
                         });
                     });
                     ui.add_space(4.0);
-                    ui.add(
-                        egui::Slider::new(&mut sim.fxlms_config.sample_rate, 4000.0..=48000.0)
-                            .step_by(1000.0)
-                            .text("采样率 Hz"),
-                    );
+                    labeled_row(ui, "采样率 Hz", |ui| {
+                        ui.add(
+                            egui::Slider::new(&mut sim.fxlms_config.sample_rate, 4000.0..=48000.0)
+                                .step_by(1000.0),
+                        );
+                    });
                 });
 
                 ui.add_space(6.0);
@@ -208,7 +233,7 @@ pub fn ui_system(
                     ui.strong("噪音声源");
                     ui.separator();
 
-                    ui.horizontal(|ui| {
+                    labeled_row(ui, "噪声类型", |ui| {
                         ui.selectable_value(
                             &mut sim.signal_config.noise_type,
                             NoiseType::Sine,
@@ -223,26 +248,33 @@ pub fn ui_system(
 
                     match sim.signal_config.noise_type {
                         NoiseType::Sine => {
-                            let mut freq = sim.signal_config.frequency_hz;
-                            if ui
-                                .add(egui::Slider::new(&mut freq, 80.0..=2000.0).text("频率 Hz"))
-                                .changed()
-                            {
-                                sim.signal_config.frequency_hz = freq;
+                            let max_freq = (sim.fxlms_config.sample_rate * 0.45).max(80.0);
+                            if sim.signal_config.frequency_hz > max_freq {
+                                sim.signal_config.frequency_hz = max_freq;
                             }
+                            let mut freq = sim.signal_config.frequency_hz;
+                            labeled_row(ui, "频率 Hz", |ui| {
+                                if ui
+                                    .add(egui::Slider::new(&mut freq, 20.0..=max_freq))
+                                    .changed()
+                                {
+                                    sim.signal_config.frequency_hz = freq;
+                                }
+                            });
                         }
                         NoiseType::WhiteNoise => {
-                            ui.horizontal(|ui| {
-                                ui.label("种子");
+                            labeled_row(ui, "随机种子", |ui| {
                                 ui.add(egui::DragValue::new(&mut sim.signal_config.seed));
                             });
                         }
                     }
 
-                    ui.add(
-                        egui::Slider::new(&mut sim.signal_config.amplitude, 0.05..=2.0)
-                            .text("幅度"),
-                    );
+                    labeled_row(ui, "噪声幅度", |ui| {
+                        ui.add(egui::Slider::new(
+                            &mut sim.signal_config.amplitude,
+                            0.05..=2.0,
+                        ));
+                    });
                 });
 
                 ui.add_space(6.0);
@@ -252,22 +284,65 @@ pub fn ui_system(
                     ui.horizontal(|ui| {
                         ui.strong("ANC 算法");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.checkbox(&mut sim.fxlms_config.anc_enabled, "ANC 开关");
+                            ui.checkbox(&mut sim.fxlms_config.anc_enabled, "开关");
                         });
                     });
                     ui.separator();
 
-                    ui.add(
-                        egui::Slider::new(&mut sim.fxlms_config.mu, 0.001..=0.5)
-                            .logarithmic(true)
-                            .text("学习率 μ"),
-                    );
-                    let mut taps = sim.fxlms_config.filter_len;
-                    if ui
-                        .add(egui::Slider::new(&mut taps, 8..=256).text("FIR 阶数"))
-                        .changed()
-                    {
-                        sim.fxlms_config.filter_len = taps;
+                    labeled_row(ui, "算法类型", |ui| {
+                        ui.selectable_value(
+                            &mut sim.fxlms_config.algorithm,
+                            AncAlgorithm::FirFxLms,
+                            "FIR-FxLMS",
+                        );
+                        ui.selectable_value(
+                            &mut sim.fxlms_config.algorithm,
+                            AncAlgorithm::IirFxLms,
+                            "IIR-FxLMS",
+                        );
+                    });
+
+                    match sim.fxlms_config.algorithm {
+                        AncAlgorithm::FirFxLms => {
+                            labeled_row(ui, "学习率 μ", |ui| {
+                                ui.add(
+                                    egui::Slider::new(&mut sim.fxlms_config.mu, 0.001..=0.5)
+                                        .logarithmic(true),
+                                );
+                            });
+                            let mut taps = sim.fxlms_config.filter_len;
+                            labeled_row(ui, "FIR 长度", |ui| {
+                                if ui.add(egui::Slider::new(&mut taps, 8..=256)).changed() {
+                                    sim.fxlms_config.filter_len = taps;
+                                }
+                            });
+                        }
+                        AncAlgorithm::IirFxLms => {
+                            labeled_row(ui, "前馈 μ_a", |ui| {
+                                ui.add(
+                                    egui::Slider::new(&mut sim.fxlms_config.mu, 0.001..=0.5)
+                                        .logarithmic(true),
+                                );
+                            });
+                            labeled_row(ui, "反馈 μ_b", |ui| {
+                                ui.add(
+                                    egui::Slider::new(&mut sim.fxlms_config.mu_fb, 0.0005..=0.2)
+                                        .logarithmic(true),
+                                );
+                            });
+                            let mut ff_len = sim.fxlms_config.iir_ff_len;
+                            labeled_row(ui, "前馈长度", |ui| {
+                                if ui.add(egui::Slider::new(&mut ff_len, 4..=128)).changed() {
+                                    sim.fxlms_config.iir_ff_len = ff_len;
+                                }
+                            });
+                            let mut fb_len = sim.fxlms_config.iir_fb_len;
+                            labeled_row(ui, "反馈长度", |ui| {
+                                if ui.add(egui::Slider::new(&mut fb_len, 2..=64)).changed() {
+                                    sim.fxlms_config.iir_fb_len = fb_len;
+                                }
+                            });
+                        }
                     }
 
                     egui::CollapsingHeader::new(
@@ -275,37 +350,27 @@ pub fn ui_system(
                     )
                     .default_open(false)
                     .show(ui, |ui| {
-                        ui.add(
-                            egui::Slider::new(
+                        labeled_row(ui, "增益比例", |ui| {
+                            ui.add(egui::Slider::new(
                                 &mut sim.fxlms_config.secondary_path_error.gain_scale,
                                 0.2..=2.0,
-                            )
-                            .text("增益比例"),
-                        );
-                        ui.add(
-                            egui::Slider::new(
+                            ));
+                        });
+                        labeled_row(ui, "延迟误差", |ui| {
+                            ui.add(egui::Slider::new(
                                 &mut sim.fxlms_config.secondary_path_error.delay_error_samples,
                                 -15.0..=15.0,
-                            )
-                            .text("延迟误差"),
-                        );
+                            ));
+                        });
                     });
                 });
 
                 ui.add_space(6.0);
 
-                // 4. Controls Card (objects + 3D sound field slice, default open, one row per item)
+                // 4. Controls Card (objects + 3D sound field slice, always visible, one row per item)
                 card_frame().show(ui, |ui| {
                     let scene = &mut *scene_state;
-                    let id = ui.make_persistent_id("scene_controls_header");
-                    let mut state =
-                        egui::collapsing_header::CollapsingState::load_with_default_open(
-                            ui.ctx(),
-                            id,
-                            true,
-                        );
                     ui.horizontal(|ui| {
-                        state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
                         ui.strong("控件");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
@@ -323,70 +388,98 @@ pub fn ui_system(
                             }
                         });
                     });
-                    state.show_body_unindented(ui, |ui| {
-                        ui.add_space(4.0);
-                        point3_row(
-                            ui,
-                            "噪声源",
-                            ACCENT_RED,
-                            &mut scene.visible[DraggableKind::NoiseSource.index()],
-                            &mut scene.geometry.noise_source,
-                            DraggableKind::NoiseSource,
-                            &mut scene.selected,
-                        );
-                        point3_row(
-                            ui,
-                            "参考麦",
-                            ACCENT_CYAN,
-                            &mut scene.visible[DraggableKind::ReferenceMic.index()],
-                            &mut scene.geometry.ref_mic,
-                            DraggableKind::ReferenceMic,
-                            &mut scene.selected,
-                        );
-                        point3_row(
-                            ui,
-                            "扬声器",
-                            ACCENT_AMBER,
-                            &mut scene.visible[DraggableKind::Speaker.index()],
-                            &mut scene.geometry.speaker,
-                            DraggableKind::Speaker,
-                            &mut scene.selected,
-                        );
-                        point3_row(
-                            ui,
-                            "误差麦",
-                            ACCENT_GREEN,
-                            &mut scene.visible[DraggableKind::ErrorMic.index()],
-                            &mut scene.geometry.error_mic,
-                            DraggableKind::ErrorMic,
-                            &mut scene.selected,
-                        );
+                    ui.separator();
+                    egui::Grid::new("scene_controls_grid")
+                        .num_columns(5)
+                        .spacing([6.0, 6.0])
+                        .show(ui, |ui| {
+                            // Table header row: X / Y / Z
+                            ui.label("");
+                            ui.label("");
+                            for axis in ["X", "Y", "Z"] {
+                                ui.add_sized(
+                                    [COORD_INPUT_WIDTH, 14.0],
+                                    egui::Label::new(
+                                        egui::RichText::new(axis).size(11.0).color(TEXT_MUTED),
+                                    ),
+                                );
+                            }
+                            ui.end_row();
 
-                        // 3D Sound Field Slice row (no divider, same visibility-icon pattern)
-                        ui.horizontal(|ui| {
+                            point3_grid_row(
+                                ui,
+                                "噪声源",
+                                ACCENT_RED,
+                                &mut scene.visible[DraggableKind::NoiseSource.index()],
+                                &mut scene.geometry.noise_source,
+                                DraggableKind::NoiseSource,
+                                &mut scene.selected,
+                            );
+                            point3_grid_row(
+                                ui,
+                                "参考麦",
+                                ACCENT_CYAN,
+                                &mut scene.visible[DraggableKind::ReferenceMic.index()],
+                                &mut scene.geometry.ref_mic,
+                                DraggableKind::ReferenceMic,
+                                &mut scene.selected,
+                            );
+                            point3_grid_row(
+                                ui,
+                                "扬声器",
+                                ACCENT_AMBER,
+                                &mut scene.visible[DraggableKind::Speaker.index()],
+                                &mut scene.geometry.speaker,
+                                DraggableKind::Speaker,
+                                &mut scene.selected,
+                            );
+                            point3_grid_row(
+                                ui,
+                                "误差麦",
+                                ACCENT_GREEN,
+                                &mut scene.visible[DraggableKind::ErrorMic.index()],
+                                &mut scene.geometry.error_mic,
+                                DraggableKind::ErrorMic,
+                                &mut scene.selected,
+                            );
+
+                            // 3D Sound Field Slice row (x and z are fixed)
                             visibility_icon_button(ui, &mut sf_state.enabled, ACCENT_CYAN);
                             ui.add_sized(
-                                [46.0, 20.0],
-                                egui::Label::new(
-                                    egui::RichText::new("声场切片").size(12.0).color(
-                                        if sf_state.enabled {
-                                            egui::Color32::from_gray(225)
-                                        } else {
-                                            TEXT_MUTED
-                                        },
-                                    ),
-                                ),
+                                [54.0, 22.0],
+                                egui::Label::new(egui::RichText::new("声场切片").size(12.0).color(
+                                    if sf_state.enabled {
+                                        egui::Color32::from_gray(225)
+                                    } else {
+                                        TEXT_MUTED
+                                    },
+                                )),
                             );
-                            ui.add_enabled(
-                                sf_state.enabled,
-                                egui::DragValue::new(&mut sf_state.slice_y)
-                                    .prefix("y ")
-                                    .suffix(" m")
-                                    .speed(0.005)
-                                    .range(-0.25..=0.25),
-                            );
+                            let mut fixed_x = 0.25_f32;
+                            let mut fixed_z = 0.05_f32;
+                            ui.add_enabled_ui(false, |ui| {
+                                ui.add_sized(
+                                    [COORD_INPUT_WIDTH, 22.0],
+                                    egui::DragValue::new(&mut fixed_x).fixed_decimals(3),
+                                );
+                            });
+                            ui.add_enabled_ui(sf_state.enabled, |ui| {
+                                ui.add_sized(
+                                    [COORD_INPUT_WIDTH, 22.0],
+                                    egui::DragValue::new(&mut sf_state.slice_y)
+                                        .fixed_decimals(3)
+                                        .speed(0.005)
+                                        .range(-0.25..=0.25),
+                                );
+                            });
+                            ui.add_enabled_ui(false, |ui| {
+                                ui.add_sized(
+                                    [COORD_INPUT_WIDTH, 22.0],
+                                    egui::DragValue::new(&mut fixed_z).fixed_decimals(3),
+                                );
+                            });
+                            ui.end_row();
                         });
-                    });
                 });
             });
         });
@@ -446,20 +539,23 @@ pub fn ui_system(
                         .show(ui, |ui| {
                             ui.colored_label(
                                 ACCENT_RED,
-                                "⚠ 当前空间布局可能不满足前馈 ANC 的因果性条件，降噪效果可能受限。",
+                                "[!] 当前空间布局可能不满足前馈 ANC 的因果性条件，降噪效果可能受限。",
                             );
                         });
                 } else {
-                    ui.colored_label(
-                        ACCENT_GREEN,
-                        format!("● 因果裕度 {:+.2} ms", c.margin_seconds * 1000.0),
-                    )
-                    .on_hover_text(format!(
-                        "噪声→参考麦: {:.3} ms\n噪声→误差麦: {:.3} ms\n扬声器→误差麦: {:.3} ms",
-                        c.t_noise_to_ref * 1000.0,
-                        c.t_noise_to_err * 1000.0,
-                        c.t_speaker_to_err * 1000.0
-                    ));
+                    ui.horizontal(|ui| {
+                        status_dot(ui, ACCENT_GREEN);
+                        ui.colored_label(
+                            ACCENT_GREEN,
+                            format!("因果裕度 {:+.2} ms", c.margin_seconds * 1000.0),
+                        )
+                        .on_hover_text(format!(
+                            "噪声→参考麦: {:.3} ms\n噪声→误差麦: {:.3} ms\n扬声器→误差麦: {:.3} ms",
+                            c.t_noise_to_ref * 1000.0,
+                            c.t_noise_to_err * 1000.0,
+                            c.t_speaker_to_err * 1000.0
+                        ));
+                    });
                 }
             });
 
@@ -470,8 +566,11 @@ pub fn ui_system(
                 ui.horizontal(|ui| {
                     ui.strong("收敛曲线");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new("● ON").size(11.0).color(ACCENT_GREEN));
-                        ui.label(egui::RichText::new("● OFF").size(11.0).color(ACCENT_RED));
+                        ui.label(egui::RichText::new("ON").size(11.0).color(ACCENT_GREEN));
+                        status_dot(ui, ACCENT_GREEN);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("OFF").size(11.0).color(ACCENT_RED));
+                        status_dot(ui, ACCENT_RED);
                     });
                 });
                 draw_convergence_plot(ui, &sim);
@@ -499,29 +598,37 @@ pub fn ui_system(
     scene_state.pointer_over_ui = ctx.is_pointer_over_area() || ctx.wants_pointer_input();
 }
 
+/// Draw a crisp vector visibility toggle icon (filled ring when visible, hollow ring when hidden).
 fn visibility_icon_button(ui: &mut egui::Ui, visible: &mut bool, active_color: egui::Color32) {
-    let (icon, color) = if *visible {
-        ("◉", active_color)
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(18.0, 20.0), egui::Sense::click());
+    let center = rect.center();
+    let painter = ui.painter();
+
+    if *visible {
+        painter.circle_stroke(center, 5.5, egui::Stroke::new(1.3_f32, active_color));
+        painter.circle_filled(center, 2.8, active_color);
     } else {
-        ("○", TEXT_MUTED)
-    };
-    let resp = ui
-        .add(
-            egui::Button::new(egui::RichText::new(icon).size(13.0).color(color))
-                .frame(false)
-                .min_size(egui::vec2(18.0, 20.0)),
-        )
+        let color = if resp.hovered() {
+            egui::Color32::from_gray(190)
+        } else {
+            TEXT_MUTED
+        };
+        painter.circle_stroke(center, 5.0, egui::Stroke::new(1.2_f32, color));
+    }
+
+    if resp
         .on_hover_text(if *visible {
             "点击隐藏"
         } else {
             "点击显示"
-        });
-    if resp.clicked() {
+        })
+        .clicked()
+    {
         *visible = !*visible;
     }
 }
 
-fn point3_row(
+fn point3_grid_row(
     ui: &mut egui::Ui,
     label: &str,
     dot_color: egui::Color32,
@@ -531,49 +638,50 @@ fn point3_row(
     selected: &mut Option<DraggableKind>,
 ) {
     let is_sel = *selected == Some(kind);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        visibility_icon_button(ui, visible, dot_color);
-        let text_color = if *visible {
-            if is_sel {
-                egui::Color32::WHITE
-            } else {
-                egui::Color32::from_gray(225)
-            }
+    visibility_icon_button(ui, visible, dot_color);
+    let text_color = if *visible {
+        if is_sel {
+            egui::Color32::WHITE
         } else {
-            TEXT_MUTED
-        };
-        if ui
-            .add_sized(
-                [46.0, 20.0],
-                egui::SelectableLabel::new(
-                    is_sel,
-                    egui::RichText::new(label).size(12.0).color(text_color),
-                ),
-            )
-            .clicked()
-        {
-            *selected = Some(kind);
+            egui::Color32::from_gray(225)
         }
-        ui.add(
-            egui::DragValue::new(&mut p.x)
-                .prefix("x ")
-                .speed(0.005)
-                .range(-1.5..=1.5),
-        );
-        ui.add(
-            egui::DragValue::new(&mut p.y)
-                .prefix("y ")
-                .speed(0.005)
-                .range(-0.5..=0.5),
-        );
-        ui.add(
-            egui::DragValue::new(&mut p.z)
-                .prefix("z ")
-                .speed(0.005)
-                .range(-1.5..=1.5),
-        );
-    });
+    } else {
+        TEXT_MUTED
+    };
+    if ui
+        .add_sized(
+            [54.0, 22.0],
+            egui::SelectableLabel::new(
+                is_sel,
+                egui::RichText::new(label).size(12.0).color(text_color),
+            ),
+        )
+        .clicked()
+    {
+        *selected = Some(kind);
+    }
+    ui.add_sized(
+        [COORD_INPUT_WIDTH, 22.0],
+        egui::DragValue::new(&mut p.x)
+            .fixed_decimals(3)
+            .speed(0.005)
+            .range(-1.5..=1.5),
+    );
+    ui.add_sized(
+        [COORD_INPUT_WIDTH, 22.0],
+        egui::DragValue::new(&mut p.y)
+            .fixed_decimals(3)
+            .speed(0.005)
+            .range(-0.5..=0.5),
+    );
+    ui.add_sized(
+        [COORD_INPUT_WIDTH, 22.0],
+        egui::DragValue::new(&mut p.z)
+            .fixed_decimals(3)
+            .speed(0.005)
+            .range(-1.5..=1.5),
+    );
+    ui.end_row();
 }
 
 fn draw_convergence_plot(ui: &mut egui::Ui, sim: &SimulationState) {
@@ -589,17 +697,21 @@ fn draw_convergence_plot(ui: &mut egui::Ui, sim: &SimulationState) {
         egui::StrokeKind::Inside,
     );
 
-    // Subtle horizontal gridlines
-    for i in 1..4 {
-        let y = rect.top() + rect.height() * (i as f32 / 4.0);
-        painter.line_segment(
-            [
-                egui::pos2(rect.left() + 4.0, y),
-                egui::pos2(rect.right() - 4.0, y),
-            ],
-            egui::Stroke::new(0.5_f32, egui::Color32::from_rgb(30, 36, 50)),
-        );
-    }
+    let plot_left = rect.left() + 38.0;
+    let plot_right = rect.right() - 8.0;
+    let plot_top = rect.top() + 10.0;
+    let plot_bottom = rect.bottom() - 10.0;
+    let plot_w = (plot_right - plot_left).max(1.0);
+    let plot_h = (plot_bottom - plot_top).max(1.0);
+
+    // Y-axis line
+    painter.line_segment(
+        [
+            egui::pos2(plot_left, plot_top),
+            egui::pos2(plot_left, plot_bottom),
+        ],
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(55, 65, 85)),
+    );
 
     let history = &sim.convergence_history;
     if history.len() < 2 {
@@ -619,13 +731,33 @@ fn draw_convergence_plot(ui: &mut egui::Ui, sim: &SimulationState) {
         .fold(1e-4f64, f64::max)
         * 1.1;
 
+    // Horizontal gridlines + Y-axis labels (0, 50%, 100%)
+    for (frac, val) in [(0.0_f32, 0.0), (0.5_f32, max_rms * 0.5), (1.0_f32, max_rms)] {
+        let y = plot_bottom - frac * plot_h;
+        painter.line_segment(
+            [egui::pos2(plot_left, y), egui::pos2(plot_right, y)],
+            egui::Stroke::new(0.5_f32, egui::Color32::from_rgb(30, 36, 50)),
+        );
+        painter.text(
+            egui::pos2(plot_left - 4.0, y),
+            egui::Align2::RIGHT_CENTER,
+            format!("{:.2}", val),
+            egui::FontId::proportional(9.5),
+            TEXT_MUTED,
+        );
+    }
+    painter.text(
+        egui::pos2(plot_left + 4.0, plot_top - 2.0),
+        egui::Align2::LEFT_TOP,
+        "RMS",
+        egui::FontId::proportional(9.5),
+        TEXT_MUTED,
+    );
+
     let map_pt = |i: usize, val: f64| -> egui::Pos2 {
         let tx = i as f32 / (history.len() - 1) as f32;
         let ty = (val / max_rms).clamp(0.0, 1.0) as f32;
-        egui::pos2(
-            rect.left() + 8.0 + tx * (rect.width() - 16.0),
-            rect.bottom() - 8.0 - ty * (rect.height() - 16.0),
-        )
+        egui::pos2(plot_left + tx * plot_w, plot_bottom - ty * plot_h)
     };
 
     let off_pts: Vec<egui::Pos2> = history
@@ -662,6 +794,22 @@ fn draw_frequency_plot(ui: &mut egui::Ui, sim: &SimulationState) {
         egui::StrokeKind::Inside,
     );
 
+    let plot_left = rect.left() + 34.0;
+    let plot_right = rect.right() - 8.0;
+    let plot_top = rect.top() + 10.0;
+    let plot_bottom = rect.bottom() - 18.0;
+    let plot_w = (plot_right - plot_left).max(1.0);
+    let plot_h = (plot_bottom - plot_top).max(1.0);
+
+    // Y-axis line
+    painter.line_segment(
+        [
+            egui::pos2(plot_left, plot_top),
+            egui::pos2(plot_left, plot_bottom),
+        ],
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(55, 65, 85)),
+    );
+
     let bins = &sim.frequency_bins;
     if bins.len() < 2 {
         painter.text(
@@ -674,19 +822,37 @@ fn draw_frequency_plot(ui: &mut egui::Ui, sim: &SimulationState) {
         return;
     }
 
-    let max_freq = (sim.fxlms_config.sample_rate * 0.5).min(4000.0);
+    let max_freq = sim.fxlms_config.sample_rate * 0.5;
     let min_db = -10.0f64;
     let max_db = 40.0f64;
 
-    // 0 dB reference line
-    let zero_y =
-        rect.bottom() - 14.0 - ((0.0 - min_db) / (max_db - min_db)) as f32 * (rect.height() - 24.0);
-    painter.line_segment(
-        [
-            egui::pos2(rect.left() + 6.0, zero_y),
-            egui::pos2(rect.right() - 6.0, zero_y),
-        ],
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(55, 65, 85)),
+    // Y-axis gridlines & labels (-10, 0, 20, 40 dB)
+    for db in [-10.0_f64, 0.0, 20.0, 40.0] {
+        let ty = ((db - min_db) / (max_db - min_db)) as f32;
+        let y = plot_bottom - ty * plot_h;
+        let stroke = if db == 0.0 {
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(65, 76, 98))
+        } else {
+            egui::Stroke::new(0.5_f32, egui::Color32::from_rgb(30, 36, 50))
+        };
+        painter.line_segment(
+            [egui::pos2(plot_left, y), egui::pos2(plot_right, y)],
+            stroke,
+        );
+        painter.text(
+            egui::pos2(plot_left - 4.0, y),
+            egui::Align2::RIGHT_CENTER,
+            format!("{:.0}", db),
+            egui::FontId::proportional(9.5),
+            TEXT_MUTED,
+        );
+    }
+    painter.text(
+        egui::pos2(plot_left + 4.0, plot_top - 2.0),
+        egui::Align2::LEFT_TOP,
+        "dB",
+        egui::FontId::proportional(9.5),
+        TEXT_MUTED,
     );
 
     let pts: Vec<egui::Pos2> = bins
@@ -695,10 +861,7 @@ fn draw_frequency_plot(ui: &mut egui::Ui, sim: &SimulationState) {
         .map(|b| {
             let tx = (b.freq_hz / max_freq).clamp(0.0, 1.0) as f32;
             let ty = ((b.reduction_db - min_db) / (max_db - min_db)).clamp(0.0, 1.0) as f32;
-            egui::pos2(
-                rect.left() + 8.0 + tx * (rect.width() - 16.0),
-                rect.bottom() - 14.0 - ty * (rect.height() - 24.0),
-            )
+            egui::pos2(plot_left + tx * plot_w, plot_bottom - ty * plot_h)
         })
         .collect();
 
@@ -710,14 +873,14 @@ fn draw_frequency_plot(ui: &mut egui::Ui, sim: &SimulationState) {
     }
 
     painter.text(
-        rect.left_bottom() + egui::vec2(6.0, -3.0),
+        egui::pos2(plot_left, rect.bottom() - 3.0),
         egui::Align2::LEFT_BOTTOM,
         "0 Hz",
         egui::FontId::proportional(10.0),
         TEXT_MUTED,
     );
     painter.text(
-        rect.right_bottom() + egui::vec2(-6.0, -3.0),
+        egui::pos2(plot_right, rect.bottom() - 3.0),
         egui::Align2::RIGHT_BOTTOM,
         format!("{:.0} Hz", max_freq),
         egui::FontId::proportional(10.0),
@@ -731,10 +894,14 @@ fn draw_3d_labels(
     cam_transform: &GlobalTransform,
     scene_state: &SceneState,
 ) {
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Background,
-        egui::Id::new("scene_3d_labels"),
-    ));
+    // Clip 3D labels strictly to the central viewport so they never overlap side panels.
+    let viewport_rect = ctx.available_rect();
+    let painter = ctx
+        .layer_painter(egui::LayerId::new(
+            egui::Order::Background,
+            egui::Id::new("scene_3d_labels"),
+        ))
+        .with_clip_rect(viewport_rect);
 
     let items = [
         (
